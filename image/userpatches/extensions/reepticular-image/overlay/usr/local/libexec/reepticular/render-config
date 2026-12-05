@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly ETC_DIR="${REEPTICULAR_ETC_DIR:-/etc/reepticular}"
+readonly STATE_DIR="${REEPTICULAR_STATE_DIR:-/var/lib/reticulum}"
+readonly SERVICE_USER="${REEPTICULAR_SERVICE_USER:-reticulum}"
+
+warn() {
+	printf 'render-config: %s\n' "$*" >&2
+}
+
+is_uint() {
+	[[ "$1" =~ ^[0-9]+$ ]]
+}
+
+lora_stanza() {
+	local LORA_ENABLED=no LORA_PORT="" LORA_FREQUENCY="" LORA_BANDWIDTH="" LORA_TXPOWER=""
+	local LORA_SPREADINGFACTOR="" LORA_CODINGRATE="" LORA_CALLSIGN="" LORA_ID_INTERVAL=""
+	[[ -f "${ETC_DIR}/lora.conf" ]] || return 0
+	source "${ETC_DIR}/lora.conf"
+
+	[[ "${LORA_ENABLED}" == "yes" ]] || return 0
+	is_uint "${LORA_FREQUENCY}" || { warn "LoRa enabled but LORA_FREQUENCY is not set; skipping radio"; return 0; }
+	[[ -e "${LORA_PORT}" ]] || { warn "LoRa enabled but ${LORA_PORT} is not present; skipping radio"; return 0; }
+
+	printf '\n  [[LoRa]]\n'
+	printf '    type = RNodeInterface\n'
+	printf '    enabled = yes\n'
+	printf '    port = %s\n' "${LORA_PORT}"
+	printf '    frequency = %s\n' "${LORA_FREQUENCY}"
+	printf '    bandwidth = %s\n' "${LORA_BANDWIDTH}"
+	printf '    txpower = %s\n' "${LORA_TXPOWER}"
+	printf '    spreadingfactor = %s\n' "${LORA_SPREADINGFACTOR}"
+	printf '    codingrate = %s\n' "${LORA_CODINGRATE}"
+	if [[ -n "${LORA_CALLSIGN}" ]]; then
+		printf '    id_callsign = %s\n' "${LORA_CALLSIGN}"
+		printf '    id_interval = %s\n' "${LORA_ID_INTERVAL}"
+	fi
+}
+
+extra_interfaces() {
+	local f
+	for f in "${ETC_DIR}"/interfaces.d/*.conf; do
+		[[ -f "${f}" ]] || continue
+		printf '\n'
+		cat "${f}"
+	done
+}
+
+rns_config() {
+	cat "${ETC_DIR}/reticulum.conf"
+	extra_interfaces
+	lora_stanza
+}
+
+lxmd_config() {
+	sed "s/@HOSTNAME@/$(hostname)/g" "${ETC_DIR}/lxmd.conf"
+}
+
+install_config() {
+	local dir="$1" tmp
+	install -d -o "${SERVICE_USER}" -g "${SERVICE_USER}" -m 750 "${dir}"
+	tmp="$(mktemp "${dir}/.config.XXXXXX")"
+	cat > "${tmp}"
+	chown "${SERVICE_USER}:${SERVICE_USER}" "${tmp}"
+	chmod 640 "${tmp}"
+	mv -f "${tmp}" "${dir}/config"
+}
+
+main() {
+	case "${1:-}" in
+		rns) rns_config | install_config "${STATE_DIR}/rns" ;;
+		lxmd) lxmd_config | install_config "${STATE_DIR}/lxmd" ;;
+		print-rns) rns_config ;;
+		print-lxmd) lxmd_config ;;
+		*)
+			printf 'usage: %s rns|lxmd|print-rns|print-lxmd\n' "$0" >&2
+			exit 2
+			;;
+	esac
+}
+
+main "$@"

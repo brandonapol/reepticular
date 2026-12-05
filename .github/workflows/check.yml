@@ -1,0 +1,30 @@
+name: Check
+
+permissions:
+  contents: read
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: shellcheck
+        run: |
+          shellcheck -s bash \
+            image/build.sh \
+            ci/smoke.sh \
+            image/provision-unit.sh \
+            image/userpatches/extensions/reepticular-image/overlay/usr/local/bin/reep \
+            image/userpatches/extensions/reepticular-image/overlay/usr/local/libexec/reepticular/render-config
+          shellcheck -s bash -e SC2034,SC2154 image/userpatches/extensions/reepticular-image/reepticular-image.sh
+
+  render:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Smoke test rnsd and lxmd with the shipped config
+        run: ./ci/smoke.sh

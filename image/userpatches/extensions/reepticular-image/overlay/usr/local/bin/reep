@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly BIN=/opt/reepticular/venv/bin
+readonly STATE=/var/lib/reticulum
+readonly RNS="${STATE}/rns"
+readonly LXMD="${STATE}/lxmd"
+
+as_service() {
+	exec sudo -u reticulum -H "$@"
+}
+
+usage() {
+	cat <<-EOF
+		usage: reep <command> [args]
+
+		  status [args]     rnstatus
+		  path [args]       rnpath
+		  probe [args]      rnprobe
+		  id [args]         rnid
+		  rnodeconf [args]  rnodeconf (flash or inspect an attached RNode)
+		  lxmd              propagation node status
+		  peers             propagation node peers
+		  config            print the rendered Reticulum config
+		  logs              follow the rnsd log
+		  restart           restart rnsd and lxmd
+	EOF
+}
+
+main() {
+	local cmd="${1:-status}"
+	shift || true
+	case "${cmd}" in
+		status) as_service "${BIN}/rnstatus" --config "${RNS}" "$@" ;;
+		path) as_service "${BIN}/rnpath" --config "${RNS}" "$@" ;;
+		probe) as_service "${BIN}/rnprobe" --config "${RNS}" "$@" ;;
+		id) as_service "${BIN}/rnid" --config "${RNS}" "$@" ;;
+		rnodeconf) as_service "${BIN}/rnodeconf" "$@" ;;
+		lxmd) as_service "${BIN}/lxmd" --config "${LXMD}" --rnsconfig "${RNS}" --status ;;
+		peers) as_service "${BIN}/lxmd" --config "${LXMD}" --rnsconfig "${RNS}" --peers ;;
+		config) exec sudo /usr/local/libexec/reepticular/render-config print-rns ;;
+		logs) exec sudo tail -F "${RNS}/logfile" ;;
+		restart) exec sudo systemctl restart rnsd.service lxmd.service ;;
+		-h | --help | help) usage ;;
+		*)
+			usage >&2
+			exit 2
+			;;
+	esac
+}
+
+main "$@"

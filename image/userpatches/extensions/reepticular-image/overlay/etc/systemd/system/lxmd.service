@@ -1,0 +1,22 @@
+[Unit]
+Description=LXMF propagation node
+Requires=rnsd.service
+After=rnsd.service
+
+[Service]
+Type=simple
+User=reticulum
+Group=reticulum
+ExecStartPre=+/usr/local/libexec/reepticular/render-config lxmd
+ExecStartPre=/bin/sleep 5
+ExecStart=/opt/reepticular/venv/bin/lxmd --service --config /var/lib/reticulum/lxmd --rnsconfig /var/lib/reticulum/rns
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/reticulum
+
+[Install]
+WantedBy=multi-user.target

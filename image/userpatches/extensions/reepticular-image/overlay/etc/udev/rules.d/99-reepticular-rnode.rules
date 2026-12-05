@@ -1,0 +1,5 @@
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="rnode%n", GROUP="dialout", MODE="0660", RUN+="/usr/bin/systemctl --no-block try-restart rnsd.service"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", SYMLINK+="rnode%n", GROUP="dialout", MODE="0660", RUN+="/usr/bin/systemctl --no-block try-restart rnsd.service"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="rnode%n", GROUP="dialout", MODE="0660", RUN+="/usr/bin/systemctl --no-block try-restart rnsd.service"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="239a", ATTRS{idProduct}=="8029", SYMLINK+="rnode%n", GROUP="dialout", MODE="0660", RUN+="/usr/bin/systemctl --no-block try-restart rnsd.service"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", SYMLINK+="rnode%n", GROUP="dialout", MODE="0660", RUN+="/usr/bin/systemctl --no-block try-restart rnsd.service"
