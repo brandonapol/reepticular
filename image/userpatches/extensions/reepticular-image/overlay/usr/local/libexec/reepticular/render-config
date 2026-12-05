@@ -13,29 +13,114 @@ is_uint() {
 	[[ "$1" =~ ^[0-9]+$ ]]
 }
 
-lora_stanza() {
-	local LORA_ENABLED=no LORA_PORT="" LORA_FREQUENCY="" LORA_BANDWIDTH="" LORA_TXPOWER=""
-	local LORA_SPREADINGFACTOR="" LORA_CODINGRATE="" LORA_CALLSIGN="" LORA_ID_INTERVAL=""
-	[[ -f "${ETC_DIR}/lora.conf" ]] || return 0
-	source "${ETC_DIR}/lora.conf"
+is_number() {
+	[[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]]
+}
 
-	[[ "${LORA_ENABLED}" == "yes" ]] || return 0
-	is_uint "${LORA_FREQUENCY}" || { warn "LoRa enabled but LORA_FREQUENCY is not set; skipping radio"; return 0; }
-	[[ -e "${LORA_PORT}" ]] || { warn "LoRa enabled but ${LORA_PORT} is not present; skipping radio"; return 0; }
+greater_than() {
+	awk -v a="$1" -v b="$2" 'BEGIN { exit !(a > b) }'
+}
 
-	printf '\n  [[LoRa]]\n'
-	printf '    type = RNodeInterface\n'
-	printf '    enabled = yes\n'
-	printf '    port = %s\n' "${LORA_PORT}"
-	printf '    frequency = %s\n' "${LORA_FREQUENCY}"
-	printf '    bandwidth = %s\n' "${LORA_BANDWIDTH}"
-	printf '    txpower = %s\n' "${LORA_TXPOWER}"
-	printf '    spreadingfactor = %s\n' "${LORA_SPREADINGFACTOR}"
-	printf '    codingrate = %s\n' "${LORA_CODINGRATE}"
-	if [[ -n "${LORA_CALLSIGN}" ]]; then
-		printf '    id_callsign = %s\n' "${LORA_CALLSIGN}"
-		printf '    id_interval = %s\n' "${LORA_ID_INTERVAL}"
+region_file() {
+	printf '%s/regions/%s.conf' "${ETC_DIR}" "$1"
+}
+
+valid_region() {
+	[[ "$1" =~ ^[a-z0-9-]+$ && -f "$(region_file "$1")" ]]
+}
+
+list_regions() {
+	local f name
+	for f in "${ETC_DIR}"/regions/*.conf; do
+		[[ -f "${f}" ]] || continue
+		name="$(basename "${f}" .conf)"
+		printf '%-8s %s\n' "${name}" "$(source "${f}" && printf '%s' "${REGION_NAME}")"
+	done
+}
+
+remote_port() {
+	[[ "$1" == tcp://* || "$1" == ble://* ]]
+}
+
+capped() {
+	local label="$1" wanted="$2" limit="$3"
+	if [[ -n "${limit}" ]] && greater_than "${wanted}" "${limit}"; then
+		warn "${label} ${wanted} exceeds the region limit ${limit}; using ${limit}"
+		printf '%s' "${limit}"
+	else
+		printf '%s' "${wanted}"
 	fi
+}
+
+lora_stanza() {
+	[[ -f "${ETC_DIR}/lora.conf" ]] || return 0
+	(
+		source "${ETC_DIR}/lora.conf"
+
+		[[ "${LORA_ENABLED:-no}" == "yes" ]] || exit 0
+		[[ -n "${LORA_REGION:-}" ]] || {
+			warn "LORA_REGION is not set, radio stays off; run: reep lora region <name>"
+			exit 0
+		}
+		valid_region "${LORA_REGION}" || {
+			warn "unknown LORA_REGION '${LORA_REGION}', radio stays off"
+			exit 0
+		}
+		source "$(region_file "${LORA_REGION}")"
+
+		local port="${LORA_PORT:-/dev/rnode0}"
+		local freq="${LORA_FREQUENCY:-${REGION_FREQUENCY}}"
+		local bw="${LORA_BANDWIDTH:-${REGION_BANDWIDTH}}"
+		local sf="${LORA_SPREADINGFACTOR:-${REGION_SPREADINGFACTOR}}"
+		local cr="${LORA_CODINGRATE:-${REGION_CODINGRATE}}"
+		local txp lt st
+		txp="$(capped txpower "${LORA_TXPOWER:-${REGION_TXPOWER}}" "${REGION_MAX_TXPOWER:-}")"
+		lt="$(capped airtime_limit_long "${LORA_AIRTIME_LIMIT_LONG:-${REGION_AIRTIME_LIMIT_LONG:-}}" "${REGION_AIRTIME_LIMIT_LONG:-}")"
+		st="$(capped airtime_limit_short "${LORA_AIRTIME_LIMIT_SHORT:-${REGION_AIRTIME_LIMIT_SHORT:-}}" "${REGION_AIRTIME_LIMIT_SHORT:-}")"
+
+		local v
+		for v in "${freq}" "${bw}" "${sf}" "${cr}" "${txp}"; do
+			is_uint "${v}" || {
+				warn "non-numeric radio setting '${v}', radio stays off"
+				exit 0
+			}
+		done
+		((freq >= REGION_MIN_FREQUENCY && freq + bw / 2 <= REGION_MAX_FREQUENCY && freq - bw / 2 >= REGION_MIN_FREQUENCY)) || {
+			warn "frequency ${freq} Hz with ${bw} Hz bandwidth falls outside ${LORA_REGION} (${REGION_MIN_FREQUENCY}-${REGION_MAX_FREQUENCY}), radio stays off"
+			exit 0
+		}
+		remote_port "${port}" || [[ -e "${port}" ]] || {
+			warn "no radio at ${port}, radio stays off until one is attached"
+			exit 0
+		}
+
+		printf '\n  [[LoRa]]\n'
+		printf '    type = RNodeInterface\n'
+		printf '    enabled = yes\n'
+		printf '    port = %s\n' "${port}"
+		printf '    frequency = %s\n' "${freq}"
+		printf '    bandwidth = %s\n' "${bw}"
+		printf '    txpower = %s\n' "${txp}"
+		printf '    spreadingfactor = %s\n' "${sf}"
+		printf '    codingrate = %s\n' "${cr}"
+		if is_number "${lt}"; then printf '    airtime_limit_long = %s\n' "${lt}"; fi
+		if is_number "${st}"; then printf '    airtime_limit_short = %s\n' "${st}"; fi
+		if [[ -n "${LORA_CALLSIGN:-}" ]]; then
+			printf '    id_callsign = %s\n' "${LORA_CALLSIGN}"
+			printf '    id_interval = %s\n' "${LORA_ID_INTERVAL:-600}"
+		fi
+	)
+}
+
+set_region() {
+	local region="$1"
+	valid_region "${region}" || {
+		warn "unknown region '${region}'. Known regions:"
+		list_regions >&2
+		exit 1
+	}
+	sed -i "s/^LORA_REGION=.*/LORA_REGION=${region}/" "${ETC_DIR}/lora.conf"
+	grep -q "^LORA_REGION=${region}$" "${ETC_DIR}/lora.conf" || printf 'LORA_REGION=%s\n' "${region}" >> "${ETC_DIR}/lora.conf"
 }
 
 extra_interfaces() {
@@ -73,8 +158,11 @@ main() {
 		lxmd) lxmd_config | install_config "${STATE_DIR}/lxmd" ;;
 		print-rns) rns_config ;;
 		print-lxmd) lxmd_config ;;
+		print-lora) lora_stanza ;;
+		regions) list_regions ;;
+		set-region) set_region "${2:?region required}" ;;
 		*)
-			printf 'usage: %s rns|lxmd|print-rns|print-lxmd\n' "$0" >&2
+			printf 'usage: %s rns|lxmd|print-rns|print-lxmd|print-lora|regions|set-region <region>\n' "$0" >&2
 			exit 2
 			;;
 	esac

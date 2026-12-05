@@ -15,9 +15,19 @@ Recommended default: **ODROID-M1S with onboard eMMC**. Build with `./image/build
 
 Other boards Armbian supports that would also work and that you could resell: Radxa E20C/E25 (router-style, dual NIC), NanoPi R3S/R5C. Any `BOARD=` Armbian supports builds unchanged.
 
-## LoRa radio
+## LoRa radio (required)
 
-Reticulum talks to LoRa through RNode firmware on a cheap ESP32 or nRF52 board over USB serial. The udev rule ships symlinks for the common USB bridges:
+Long range is the whole point, so every unit ships with a radio. Reticulum has no driver for an SPI LoRa HAT. It talks to LoRa through RNode firmware running on a small ESP32 or nRF52 board, connected over USB serial or WiFi. So the box is always compute board + RNode board.
+
+| Option | Good for | Notes |
+| --- | --- | --- |
+| Heltec LoRa32 V3, LilyGO T3S3 (SX1262) | prototypes and first batches | cheap, plentiful, up to 22 dBm; check module certification before selling |
+| RAK4631 WisBlock (nRF52 + SX1262) | the product | sold as a certified module family; confirm current grants |
+| Any RNode with WiFi, mounted outdoors | best range | connect with `LORA_PORT=tcp://...`, power with PoE splitter or a long USB run |
+
+Pick the **SX1262** chips (22 dBm, better receive sensitivity) over older SX127x boards.
+
+The udev rule ships symlinks for the common USB bridges:
 
 | USB ID | Typical boards |
 | --- | --- |
@@ -31,6 +41,18 @@ These are generic USB-serial chips, so a non-RNode device using the same chip al
 
 For a product, look first at radios built on a module that carries its own FCC/CE modular certification (the RAK4631 / RAK4630 WisBlock line is the usual candidate; confirm its current grants). See the resale notes below.
 
+## Getting range
+
+Antenna height and placement matter more than anything else, more than TX power or spreading factor.
+
+- Indoor shelf with a stock stubby antenna: a few hundred metres to ~2 km.
+- Attic or window with a decent 3-5 dBi antenna: several km.
+- Roof or mast with clear line of sight: 10-20+ km.
+- SF8 at 125 kHz is the default balance. Higher SF reaches further but cuts throughput, and on duty-cycled EU bands it eats airtime fast.
+- TX power in the config is conducted power. Antenna gain adds on top for EIRP, which is the number regulators care about. A high-gain antenna can push a 22 dBm radio over a limit.
+
+A good product line: the **indoor box** with an internal radio, plus an optional **outdoor radio kit** (a WiFi RNode in an IP65 box with an N-type antenna and PoE) that the indoor box talks to over the LAN.
+
 ## Enclosure
 
 - Mount the RNode inside the case on a USB pigtail or a short internal cable, and bring the antenna out through an **SMA bulkhead** with a u.FL-to-SMA pigtail. Never power up a LoRa radio without an antenna attached.
@@ -41,6 +63,7 @@ For a product, look first at radios built on a module that carries its own FCC/C
 
 - **Unique credentials per unit:** `provision-unit.sh` handles this. The UK PSTI Act, California SB-327 and the EU RED cybersecurity rules all forbid a universal default password.
 - **Radio certification:** a device you sell that transmits needs certification (FCC Part 15 in the US, RED/CE in the EU). Using a pre-certified radio module and following its integration rules is the practical path. Many hobby LoRa boards are not certified as modules.
-- **No default frequency:** already the case. The end user sets the legal frequency for their region.
+- **Per-market region:** `provision-unit.sh --region` sets the band, power and duty cycle for the market the unit ships to. Region presets cap TX power and airtime, but antenna gain is on you: pick the antenna so preset power plus gain stays within the EIRP limit.
+- **US note:** FCC Part 15 treats a single, non-hopping 125 kHz LoRa channel differently from wideband (500 kHz+) or frequency-hopping systems, and the allowed power differs a lot between those cases. Most of the hobby community runs 125 kHz without much thought. A product needs this settled properly as part of certification.
 - **Power supply:** ship a certified PSU (UL/CE) and don't bundle a random one.
 - Get a professional opinion on certification before selling at volume. These notes are a starting point, not legal advice.

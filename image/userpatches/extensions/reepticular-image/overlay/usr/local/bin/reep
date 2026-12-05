@@ -5,9 +5,28 @@ readonly BIN=/opt/reepticular/venv/bin
 readonly STATE=/var/lib/reticulum
 readonly RNS="${STATE}/rns"
 readonly LXMD="${STATE}/lxmd"
+readonly RENDER=/usr/local/libexec/reepticular/render-config
 
 as_service() {
 	exec sudo -u reticulum -H "$@"
+}
+
+lora() {
+	case "${1:-show}" in
+		show)
+			sudo "${RENDER}" print-lora
+			sudo -u reticulum -H "${BIN}/rnstatus" --config "${RNS}" -a 2> /dev/null | awk '/^ *RNodeInterface\[/ { p = 1 } p && /^$/ { exit } p'
+			;;
+		regions) exec sudo "${RENDER}" regions ;;
+		region)
+			sudo "${RENDER}" set-region "${2:?usage: reep lora region <name>}"
+			exec sudo systemctl restart rnsd.service lxmd.service
+			;;
+		*)
+			usage >&2
+			exit 2
+			;;
+	esac
 }
 
 usage() {
@@ -19,6 +38,9 @@ usage() {
 		  probe [args]      rnprobe
 		  id [args]         rnid
 		  rnodeconf [args]  rnodeconf (flash or inspect an attached RNode)
+		  lora              radio settings in effect and live radio status
+		  lora regions      list region presets
+		  lora region <r>   set the region and restart
 		  lxmd              propagation node status
 		  peers             propagation node peers
 		  config            print the rendered Reticulum config
@@ -38,7 +60,8 @@ main() {
 		rnodeconf) as_service "${BIN}/rnodeconf" "$@" ;;
 		lxmd) as_service "${BIN}/lxmd" --config "${LXMD}" --rnsconfig "${RNS}" --status ;;
 		peers) as_service "${BIN}/lxmd" --config "${LXMD}" --rnsconfig "${RNS}" --peers ;;
-		config) exec sudo /usr/local/libexec/reepticular/render-config print-rns ;;
+		lora) lora "$@" ;;
+		config) exec sudo "${RENDER}" print-rns ;;
 		logs) exec sudo tail -F "${RNS}/logfile" ;;
 		restart) exec sudo systemctl restart rnsd.service lxmd.service ;;
 		-h | --help | help) usage ;;

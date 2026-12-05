@@ -14,9 +14,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
         run: |
-          shellcheck -s bash \
+          shellcheck -s bash -e SC1090,SC1091 \
             image/build.sh \
             ci/smoke.sh \
+            ci/render-test.sh \
             image/provision-unit.sh \
             image/userpatches/extensions/reepticular-image/overlay/usr/local/bin/reep \
             image/userpatches/extensions/reepticular-image/overlay/usr/local/libexec/reepticular/render-config
@@ -26,5 +27,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Radio config rules
+        run: ./ci/render-test.sh
       - name: Smoke test rnsd and lxmd with the shipped config
         run: ./ci/smoke.sh

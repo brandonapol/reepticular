@@ -11,6 +11,7 @@ function extension_prepare_config__100_reepticular_defaults() {
 	: "${REEPTICULAR_ENABLE_SSH:=yes}"
 	: "${REEPTICULAR_AUTHORIZED_KEYS:=}"
 	: "${REEPTICULAR_ENABLE_PROPAGATION:=yes}"
+	: "${REEPTICULAR_LORA_REGION:=}"
 	: "${REEPTICULAR_OPEN_PORTS:=22/tcp 4242/tcp 29716/udp 29717/udp 42671/udp 5353/udp}"
 
 	declare -g REEPTICULAR_OVERLAY_DIR="${EXTENSION_DIR}/overlay"
@@ -19,6 +20,11 @@ function extension_prepare_config__100_reepticular_defaults() {
 
 	[[ -d "${REEPTICULAR_OVERLAY_DIR}" ]] || exit_with_error "Extension: ${EXTENSION}: missing overlay at ${REEPTICULAR_OVERLAY_DIR}"
 	[[ -f "${REEPTICULAR_REQUIREMENTS}" ]] || exit_with_error "Extension: ${EXTENSION}: missing ${REEPTICULAR_REQUIREMENTS}"
+
+	if [[ -n "${REEPTICULAR_LORA_REGION}" ]]; then
+		[[ "${REEPTICULAR_LORA_REGION}" =~ ^[a-z0-9-]+$ && -f "${REEPTICULAR_OVERLAY_DIR}/etc/reepticular/regions/${REEPTICULAR_LORA_REGION}.conf" ]] ||
+			exit_with_error "Extension: ${EXTENSION}: unknown REEPTICULAR_LORA_REGION '${REEPTICULAR_LORA_REGION}'"
+	fi
 
 	if [[ -n "${REEPTICULAR_AUTHORIZED_KEYS}" ]]; then
 		REEPTICULAR_AUTHORIZED_KEYS_RESOLVED="$(realpath -e "${REEPTICULAR_AUTHORIZED_KEYS}" 2> /dev/null || realpath -e "${SRC}/${REEPTICULAR_AUTHORIZED_KEYS}" 2> /dev/null)" ||
@@ -36,6 +42,9 @@ function pre_customize_image__500_reepticular_payload() {
 	run_host_command_logged cp -a "${REEPTICULAR_OVERLAY_DIR}/." "${SDCARD}/"
 	run_host_command_logged install -Dm644 "${REEPTICULAR_REQUIREMENTS}" "${SDCARD}/opt/reepticular/requirements.txt"
 	run_host_command_logged chmod 755 "${SDCARD}/usr/local/bin/reep" "${SDCARD}/usr/local/libexec/reepticular/render-config"
+	if [[ -n "${REEPTICULAR_LORA_REGION}" ]]; then
+		run_host_command_logged sed -i "s/^LORA_REGION=.*/LORA_REGION=${REEPTICULAR_LORA_REGION}/" "${SDCARD}/etc/reepticular/lora.conf"
+	fi
 }
 
 function post_customize_image__500_reepticular_provision() {
